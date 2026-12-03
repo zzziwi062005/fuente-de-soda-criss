@@ -1455,8 +1455,8 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
       dayOfWeek: getDayOfWeekName(targetDate),
       locationType: 'tienda',
       menuType: 'menu_completo',
-      lunchQuantity: 0, // empieza sin menú: casi siempre son solo productos
-      completoQuantity: 0,
+      lunchQuantity: 1,
+      completoQuantity: 1,
       segundoSoloQuantity: 0,
       selectedExtras: [],
       notes: '',
@@ -2557,7 +2557,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
     const isMesa = account.isMesa || normalizePiso(account.piso) === 'Mesa' || account.clientName.trim().toLowerCase().startsWith('mesa');
     const loc: ClientType = isMesa ? 'mesa' : 'tienda';
     setAddProdLocation(loc);
-    setAddProdCompletoQty(1); // Inicia con 1 Menú Completo seleccionado por defecto
+    setAddProdCompletoQty(0); // Empieza en cero: casi siempre se agrega solo un producto/extra
     setAddProdSegundoQty(0);
     setAddProdSelectedExtras([]);
     setAddProdExtraCategoryFilter('Todos');
