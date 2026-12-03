@@ -21,7 +21,7 @@ export const ShareStatementModal: React.FC<Props> = ({ client, consumptions, pay
   // Más reciente primero; se muestran solo semanas con pedidos
   const cards = useMemo(() => [...weeks].reverse(), [weeks]);
   const [selected, setSelected] = useState<Set<string>>(
-    () => new Set(weeks.filter((w) => w.subtotalCents > 0).map((w) => w.monday))
+    () => new Set(weeks.filter((w) => w.openCents > 0).map((w) => w.monday))
   );
   const scroller = useRef<HTMLDivElement | null>(null);
 
@@ -33,7 +33,7 @@ export const ShareStatementModal: React.FC<Props> = ({ client, consumptions, pay
       return next;
     });
   const scrollBy = (dir: number) => scroller.current?.scrollBy({ left: dir * 180, behavior: 'smooth' });
-  const selectedTotal = weeks.filter((w) => selected.has(w.monday)).reduce((s, w) => s + w.subtotalCents, 0);
+  const selectedTotal = weeks.filter((w) => selected.has(w.monday)).reduce((s, w) => s + w.openCents, 0);
 
   return (
     <div className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center p-2 sm:p-4" onClick={onClose}>
@@ -83,17 +83,18 @@ export const ShareStatementModal: React.FC<Props> = ({ client, consumptions, pay
                 </button>
                 <div ref={scroller} className="flex gap-3 overflow-x-auto snap-x px-8 pb-1 [scrollbar-width:none]">
                   {cards.map((w) => {
-                    const cancelado = w.subtotalCents <= 0;
+                    const cancelado = w.openCents <= 0;
                     const isSel = selected.has(w.monday);
                     return (
                       <button
                         key={w.monday}
                         type="button"
-                        disabled={cancelado}
                         onClick={() => toggle(w.monday)}
                         className={`snap-start shrink-0 w-40 min-h-[150px] rounded-xl border-2 p-3 text-left flex flex-col gap-1 transition-colors ${
-                          cancelado
-                            ? 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
+                          isSel && cancelado
+                            ? 'border-emerald-400 bg-stone-50 text-stone-500'
+                            : cancelado
+                            ? 'border-stone-200 bg-stone-50 text-stone-400'
                             : isSel
                             ? 'border-emerald-500 bg-emerald-50 text-stone-800'
                             : 'border-stone-300 bg-white text-stone-700'
@@ -103,9 +104,7 @@ export const ShareStatementModal: React.FC<Props> = ({ client, consumptions, pay
                           <span className="font-black text-xs leading-tight">
                             {w.isCurrent ? 'Semana Actual' : `Sem ${ddmm(w.monday)} - ${ddmm(w.saturday)}`}
                           </span>
-                          {!cancelado && (
-                            <CheckCircle2 className={`w-4 h-4 shrink-0 ${isSel ? 'text-emerald-600' : 'text-stone-300'}`} />
-                          )}
+                          <CheckCircle2 className={`w-4 h-4 shrink-0 ${isSel ? 'text-emerald-600' : 'text-stone-300'}`} />
                         </div>
                         {cancelado ? (
                           <span className="mt-auto mb-auto text-center font-black tracking-wider text-sm text-emerald-600/70">CANCELADO</span>
@@ -115,7 +114,7 @@ export const ShareStatementModal: React.FC<Props> = ({ client, consumptions, pay
                             {w.abonoCents > 0 && (
                               <div className="flex justify-between text-emerald-700"><span>Abono</span><b>-{money(w.abonoCents)}</b></div>
                             )}
-                            <div className="flex justify-between border-t border-stone-200 pt-0.5 text-rose-700"><span>Subtotal</span><b>{money(w.subtotalCents)}</b></div>
+                            <div className="flex justify-between border-t border-stone-200 pt-0.5 text-rose-700"><span>Subtotal</span><b>{money(w.openCents)}</b></div>
                           </div>
                         )}
                       </button>
