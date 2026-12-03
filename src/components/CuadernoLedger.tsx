@@ -31,7 +31,6 @@ import {
 import { getDayOfWeekName, getTodayDateString, SaveOptions } from '../db/database';
 import { formatPhoneForWhatsApp, formatPhoneDisplay } from '../utils/phone';
 import { ClientsDirectoryModal } from './ClientsDirectoryModal';
-import { MergeConsumptionsModal } from './MergeConsumptionsModal';
 import { ShareStatementModal } from './ShareStatementModal';
 import { LonchesBoard } from './LonchesBoard';
 import { LoncheAlerts } from './LoncheAlerts';
@@ -76,7 +75,6 @@ import {
   Minimize2,
   Filter,
   Coins,
-  GitMerge,
   Sandwich,
   QrCode,
   Undo2,
@@ -241,7 +239,6 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
   // anotados mientras la ventana estaba abierta.
   const latestRef = useRef({ consumptions, payments, clients, mesaRecords });
   latestRef.current = { consumptions, payments, clients, mesaRecords };
-  const handleMergeExtrasRef = useRef<(mainId: string, secondaryIds: string[]) => void>(() => {});
 
   // Navigation within the sales register (Registro de Ventas) - Persistente
   const [activeTab, setActiveTab] = useState<CuadernoTab>(() => {
@@ -389,24 +386,13 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
   } | null>(null);
   const [cancelDaError, setCancelDaError] = useState<string | null>(null);
 
-  // Modal: Combinar Pedidos y Adicionales (Unificar en Pedido Principal "Main")
-  const [showMergeConsModal, setShowMergeConsModal] = useState<boolean>(false);
-  const [mergeMainConsId, setMergeMainConsId] = useState<string | null>(null);
-
-  const handleOpenMergeConsModal = (presetMainId?: string) => {
-    setMergeMainConsId(presetMainId || null);
-    setShowMergeConsModal(true);
-  };
-
   // Modal: Gestionar Adicionales
   const [showManageExtrasModal, setShowManageExtrasModal] = useState<boolean>(false);
   // QR de Yape para mostrarlo al cliente al cobrar
   const [showYapeQr, setShowYapeQr] = useState<boolean>(false);
-  // Catálogo: filtro por tipo, búsqueda y modo "combinar" (el primero elegido es el principal)
+  // Catálogo: filtro por tipo y búsqueda
   const [catalogCategoryFilter, setCatalogCategoryFilter] = useState<ExtraCategory | 'Todos'>('Todos');
   const [catalogSearch, setCatalogSearch] = useState<string>('');
-  const [isExtrasMergeMode, setIsExtrasMergeMode] = useState<boolean>(false);
-  const [extrasMergeSelection, setExtrasMergeSelection] = useState<string[]>([]);
   const [newExtraName, setNewExtraName] = useState<string>('');
   const [newExtraPrice, setNewExtraPrice] = useState<string>('');
   const [newExtraCategory, setNewExtraCategory] = useState<ExtraCategory>('Bebidas');
@@ -509,6 +495,21 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
       return {};
     }
   });
+
+  // Modo general (todo contraído / todo expandido): aplica a TODOS los pisos, no solo al filtrado.
+  // El mapa de arriba guarda solo lo que se cambió a mano en cada cuenta.
+  const [dailyAllCollapsed, setDailyAllCollapsed] = useState<boolean>(
+    () => localStorage.getItem('criss_daily_all_collapsed') === 'true'
+  );
+  const [weeklyAllCollapsed, setWeeklyAllCollapsed] = useState<boolean>(
+    () => localStorage.getItem('criss_weekly_all_collapsed') === 'true'
+  );
+  React.useEffect(() => {
+    localStorage.setItem('criss_daily_all_collapsed', String(dailyAllCollapsed));
+  }, [dailyAllCollapsed]);
+  React.useEffect(() => {
+    localStorage.setItem('criss_weekly_all_collapsed', String(weeklyAllCollapsed));
+  }, [weeklyAllCollapsed]);
 
   // Estado para expandir abonos de semanas anteriores por cliente en Cuentas Semanales
   const [showAllPaymentsMap, setShowAllPaymentsMap] = useState<Record<string, boolean>>({});
@@ -2107,149 +2108,6 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
     });
   };
 
-  // Combinar clientes (Fusionar duplicados en un cliente principal "Main")
-  const handleMergeClients = (mainClientId: string, secondaryClientIds: string[]) => {
-    const mainClient = clients.find((c) => c.id === mainClientId);
-    if (!mainClient || secondaryClientIds.length === 0) return;
-
-    const secondaryClients = clients.filter((c) => secondaryClientIds.includes(c.id));
-    const secondaryNamesNorm = new Set(
-      secondaryClients.map((c) => normalizeClientName(c.name))
-    );
-    const secIdsSet = new Set(secondaryClientIds);
-
-    // Separar consumos de clientes secundarios y principales
-    const mainAndOtherCons: ConsumptionRecord[] = [];
-    const secCons: ConsumptionRecord[] = [];
-
-    consumptions.forEach((cons) => {
-      const isSecMatch =
-        secIdsSet.has(cons.clientId) ||
-        secondaryNamesNorm.has(normalizeClientName(cons.clientName));
-      if (isSecMatch) {
-        secCons.push(cons);
-      } else {
-        mainAndOtherCons.push(cons);
-      }
-    });
-
-    // Reasignar o fusionar consumos secundarios en el cliente principal
-    const updatedConsumptions = [...mainAndOtherCons];
-
-    secCons.forEach((sec) => {
-      // Si el cliente principal ya tiene un consumo en la misma fecha, fusionar platos y adicionales
-      const existingMainConsIdx = updatedConsumptions.findIndex(
-        (c) => c.clientId === mainClient.id && c.date === sec.date
-      );
-
-      if (existingMainConsIdx >= 0) {
-        const target = updatedConsumptions[existingMainConsIdx];
-        const nextLunches = [...target.lunches, ...sec.lunches];
-        const nextExtras = [...target.extras, ...sec.extras];
-        const lTot = nextLunches.reduce((s, l) => s + l.totalPrice, 0);
-        const eTot = nextExtras.reduce((s, e) => s + e.totalPrice, 0);
-        const mergedNotes = [target.notes, sec.notes].filter(Boolean).join(' • ');
-
-        updatedConsumptions[existingMainConsIdx] = {
-          ...target,
-          lunches: nextLunches,
-          extras: nextExtras,
-          total: lTot + eTot,
-          notes: mergedNotes || undefined,
-        };
-      } else {
-        // Asignar el consumo secundario a los datos del cliente principal
-        updatedConsumptions.push({
-          ...sec,
-          clientId: mainClient.id,
-          clientName: mainClient.name,
-          piso: mainClient.piso,
-          accountType: mainClient.accountType,
-        });
-      }
-    });
-
-    // Reasignar abonos / pagos
-    const updatedPayments = payments.map((pay) => {
-      const isSecMatch =
-        secIdsSet.has(pay.clientId) ||
-        secondaryNamesNorm.has(normalizeClientName(pay.clientName));
-      if (isSecMatch) {
-        return {
-          ...pay,
-          clientId: mainClient.id,
-          clientName: mainClient.name,
-          piso: mainClient.piso,
-          accountType: mainClient.accountType,
-        };
-      }
-      return pay;
-    });
-
-    // Eliminar los clientes secundarios de la lista de clientes
-    const updatedClients = clients.filter((c) => !secIdsSet.has(c.id));
-
-    onSaveClients(updatedClients);
-    onSaveConsumptions(updatedConsumptions);
-    onSavePayments(updatedPayments);
-  };
-
-  // Combinar Pedidos y Adicionales: Une platos y adicionales de pedidos secundarios en el Pedido Principal (Main)
-  // El pedido principal conserva su día/fecha, cliente, piso y categoría, incorporando los adicionales de los demás.
-  const handleExecuteMergeConsumptions = (mainId: string, secIds: string[]) => {
-    if (!mainId || secIds.length === 0) return;
-
-    const mainCons = consumptions.find((c) => c.id === mainId);
-    if (!mainCons) return;
-
-    const secIdsSet = new Set(secIds);
-    const secondaryCons = consumptions.filter((c) => secIdsSet.has(c.id));
-    if (secondaryCons.length === 0) return;
-
-    let combinedLunches = [...mainCons.lunches];
-    let combinedExtras = [...mainCons.extras];
-    const combinedNotes: string[] = [];
-    if (mainCons.notes) combinedNotes.push(mainCons.notes);
-
-    secondaryCons.forEach((sec) => {
-      sec.lunches.forEach((l) => {
-        combinedLunches.push({
-          ...l,
-          id: `ln-mrg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        });
-      });
-
-      sec.extras.forEach((e) => {
-        combinedExtras.push({
-          ...e,
-          id: `ex-mrg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        });
-      });
-
-      if (sec.notes && !combinedNotes.includes(sec.notes)) {
-        combinedNotes.push(sec.notes);
-      }
-    });
-
-    const lTotal = combinedLunches.reduce((s, l) => s + l.totalPrice, 0);
-    const eTotal = combinedExtras.reduce((s, e) => s + e.totalPrice, 0);
-    const newGrandTotal = lTotal + eTotal;
-
-    const updatedMain: ConsumptionRecord = {
-      ...mainCons,
-      lunches: combinedLunches,
-      extras: combinedExtras,
-      total: newGrandTotal,
-      notes: combinedNotes.length > 0 ? combinedNotes.join(' • ') : undefined,
-    };
-
-    const nextConsumptions = consumptions
-      .filter((c) => !secIdsSet.has(c.id))
-      .map((c) => (c.id === mainId ? updatedMain : c));
-
-    onSaveConsumptions(nextConsumptions);
-  };
-
   // Mark Daily Order as Paid immediately (fijado a la fecha seleccionada para que no brinque a otros días)
   const handleMarkDailyPaid = (consumptionId: string, method: PaymentMethod) => {
     const updated = consumptions.map((c) => {
@@ -2660,38 +2518,34 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
   const toggleCollapseDaily = (clientId: string) => {
     setCollapsedDailyAccounts((prev) => ({
       ...prev,
-      [clientId]: !prev[clientId],
+      [clientId]: !(prev[clientId] ?? dailyAllCollapsed),
     }));
   };
 
   const collapseAllDaily = () => {
-    const next: Record<string, boolean> = {};
-    dailyAccountsList.forEach((acc) => {
-      next[acc.clientId] = true;
-    });
-    setCollapsedDailyAccounts(next);
+    setDailyAllCollapsed(true);
+    setCollapsedDailyAccounts({});
   };
 
   const expandAllDaily = () => {
+    setDailyAllCollapsed(false);
     setCollapsedDailyAccounts({});
   };
 
   const toggleCollapseWeekly = (clientId: string) => {
     setCollapsedWeeklyAccounts((prev) => ({
       ...prev,
-      [clientId]: !prev[clientId],
+      [clientId]: !(prev[clientId] ?? weeklyAllCollapsed),
     }));
   };
 
   const collapseAllWeekly = () => {
-    const next: Record<string, boolean> = {};
-    weeklyClients.forEach((cl) => {
-      next[cl.id] = true;
-    });
-    setCollapsedWeeklyAccounts(next);
+    setWeeklyAllCollapsed(true);
+    setCollapsedWeeklyAccounts({});
   };
 
   const expandAllWeekly = () => {
+    setWeeklyAllCollapsed(false);
     setCollapsedWeeklyAccounts({});
   };
 
@@ -3353,93 +3207,6 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
       );
   }, [extrasCatalog, catalogCategoryFilter, catalogSearch]);
 
-  const handleToggleExtraForMerge = (extraId: string) => {
-    setExtrasMergeSelection((prev) =>
-      prev.includes(extraId) ? prev.filter((id) => id !== extraId) : [...prev, extraId]
-    );
-  };
-
-  /**
-   * Combina adicionales: el principal toma el lugar de los demás en el catálogo, en los
-   * pedidos y en la mesa (cambia nombre e id). Nunca cambia precios ni totales, así que lo
-   * ya cobrado queda igual. Solo en pedidos pendientes se juntan en una línea los que quedan
-   * repetidos con el mismo precio; en los pedidos ya cobrados no se suma nada.
-   */
-  const handleMergeExtras = (mainId: string, secondaryIds: string[]) => {
-    const main = extrasCatalog.find((ex) => ex.id === mainId);
-    const secondaries = extrasCatalog.filter((ex) => secondaryIds.includes(ex.id));
-    if (!main || secondaries.length === 0) return;
-
-    const secIds = new Set(secondaries.map((ex) => ex.id));
-    const secNames = new Set(secondaries.map((ex) => normalizeClientName(ex.name)));
-    const isSecondary = (line: OrderExtraItem) =>
-      line.extraId ? secIds.has(line.extraId) : secNames.has(normalizeClientName(line.name));
-
-    const renameLines = (lines: OrderExtraItem[], combine: boolean): OrderExtraItem[] | null => {
-      if (!lines.some(isSecondary)) return null;
-      const renamed = lines.map((line) =>
-        isSecondary(line) ? { ...line, extraId: main.id, name: main.name, description: main.description } : line
-      );
-      if (!combine) return renamed;
-      const out: OrderExtraItem[] = [];
-      renamed.forEach((line) => {
-        const twin = out.find((o) => o.extraId === main.id && line.extraId === main.id && o.price === line.price);
-        if (twin) {
-          twin.quantity += line.quantity;
-          twin.totalPrice = roundMoney(twin.totalPrice + line.totalPrice);
-        } else {
-          out.push({ ...line });
-        }
-      });
-      return out;
-    };
-
-    let changedOrders = 0;
-    const updatedConsumptions = consumptions.map((c) => {
-      const extras = renameLines(c.extras, c.paymentStatus === 'pendiente');
-      if (!extras) return c;
-      changedOrders += 1;
-      return { ...c, extras };
-    });
-
-    let changedMesa = 0;
-    const updatedMesa = mesaRecords.map((m) => {
-      const extras = renameLines(m.extras, false);
-      if (!extras) return m;
-      changedMesa += 1;
-      return { ...m, extras };
-    });
-
-    if (changedOrders > 0) onSaveConsumptions(updatedConsumptions);
-    if (changedMesa > 0) onSaveMesaRecords(updatedMesa);
-    if (onSaveExtras) onSaveExtras(extrasCatalog.filter((ex) => !secIds.has(ex.id)));
-
-    setExtrasMergeSelection([]);
-    setIsExtrasMergeMode(false);
-  };
-  handleMergeExtrasRef.current = handleMergeExtras;
-
-  const handleAskMergeExtras = () => {
-    const [mainId, ...secondaryIds] = extrasMergeSelection;
-    const main = extrasCatalog.find((ex) => ex.id === mainId);
-    const secondaries = extrasCatalog.filter((ex) => secondaryIds.includes(ex.id));
-    if (!main || secondaries.length === 0) return;
-    const secIds = new Set(secondaries.map((ex) => ex.id));
-    const secNames = new Set(secondaries.map((ex) => normalizeClientName(ex.name)));
-    const uses = consumptions.filter((c) =>
-      c.extras.some((line) => (line.extraId ? secIds.has(line.extraId) : secNames.has(normalizeClientName(line.name))))
-    ).length;
-    setConfirmModal({
-      isOpen: true,
-      title: '¿Combinar adicionales?',
-      message: `"${secondaries.map((ex) => ex.name).join('", "')}" se reemplazará por "${main.name}".`,
-      detail: `Se actualizarán ${uses} pedido(s) que los usan. Los precios y totales no cambian: lo ya cobrado queda igual.`,
-      confirmLabel: 'Sí, combinar',
-      cancelLabel: 'Cancelar',
-      onConfirm: () => handleMergeExtrasRef.current(mainId, secondaryIds),
-    });
-  };
-
   // Client Management Handlers
   const handleSaveNewClient = (e: React.FormEvent) => {
     e.preventDefault();
@@ -3825,7 +3592,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
             })}
           </div>
 
-          {/* Fila 2: Buscar, Combinar, Adicionales, Clientes */}
+          {/* Fila 2: Buscar, Expandir, Contraer */}
           <div className="flex items-center gap-1.5">
             <div className="relative flex-1 min-w-0">
               <Search className="w-4 h-4 text-stone-400 absolute left-2.5 top-2" />
@@ -3839,30 +3606,21 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => handleOpenMergeConsModal()}
-              className="p-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 rounded-xl border border-indigo-200 shrink-0"
-              title="Combinar pedidos y adicionales en un pedido principal"
-              aria-label="Combinar"
+              onClick={() => (activeTab === 'semanales' ? expandAllWeekly() : expandAllDaily())}
+              className="px-2.5 py-2 bg-white hover:bg-stone-100 text-stone-700 rounded-xl text-xs font-bold border border-stone-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+              title="Expandir todas las cuentas"
             >
-              <GitMerge className="w-4 h-4" />
+              <ChevronDown className="w-3.5 h-3.5" />
+              <span>Exp</span>
             </button>
             <button
               type="button"
-              onClick={() => setShowManageExtrasModal(true)}
-              className="px-2.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold border border-stone-300 flex items-center gap-1 whitespace-nowrap shrink-0"
-              title="Administrar catálogo de bebidas y adicionales"
+              onClick={() => (activeTab === 'semanales' ? collapseAllWeekly() : collapseAllDaily())}
+              className="px-2.5 py-2 bg-white hover:bg-stone-100 text-stone-700 rounded-xl text-xs font-bold border border-stone-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+              title="Contraer todas las cuentas"
             >
-              <Settings className="w-3.5 h-3.5 text-stone-500" />
-              <span>Adic. ({extrasCatalog.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowClientsDirectoryModal(true)}
-              className="px-2.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-xl text-xs font-bold border border-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
-              title="Directorio de clientes: buscar, editar y eliminar"
-            >
-              <Users className="w-3.5 h-3.5 text-amber-700" />
-              <span>Clientes ({clients.length})</span>
+              <ChevronUp className="w-3.5 h-3.5" />
+              <span>Cont</span>
             </button>
           </div>
 
@@ -3961,7 +3719,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
         <div className="space-y-4">
           {/* Toolbar and List of Weekly Clients */}
           <div className="space-y-4">
-            {weeklyClients.length > 0 && (
+            {(
               <div className="bg-stone-100/80 border border-stone-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
                 <div className="text-xs text-stone-700 font-bold">
                   <span>Cuentas Semanales ({weeklyClients.length}):</span>
@@ -3969,19 +3727,21 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={expandAllWeekly}
+                    onClick={() => setShowManageExtrasModal(true)}
                     className="px-2.5 py-1 bg-white hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-bold border border-stone-300 shadow-2xs transition-colors flex items-center gap-1"
+                    title="Administrar catálogo de bebidas y adicionales"
                   >
-                    <ChevronDown className="w-3.5 h-3.5" />
-                    <span>Expandir</span>
+                    <Settings className="w-3.5 h-3.5 text-stone-500" />
+                    <span>Adicionales ({extrasCatalog.length})</span>
                   </button>
                   <button
                     type="button"
-                    onClick={collapseAllWeekly}
-                    className="px-2.5 py-1 bg-white hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-bold border border-stone-300 shadow-2xs transition-colors flex items-center gap-1"
+                    onClick={() => setShowClientsDirectoryModal(true)}
+                    className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-xs font-bold border border-amber-300 shadow-2xs transition-colors flex items-center gap-1"
+                    title="Directorio de clientes: buscar, editar y eliminar"
                   >
-                    <ChevronUp className="w-3.5 h-3.5" />
-                    <span>Contraer</span>
+                    <Users className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Clientes ({clients.length})</span>
                   </button>
                 </div>
               </div>
@@ -4006,7 +3766,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
               );
 
               const renderWeeklyCard = (client: ClientRecord) => {
-                const isWeeklyCollapsed = !!collapsedWeeklyAccounts[client.id];
+                const isWeeklyCollapsed = collapsedWeeklyAccounts[client.id] ?? weeklyAllCollapsed;
                 // Calculate consumptions and payments for this client
                 const clientWeekConsumptions = currentWeekDays.map((day) => {
                   const dayConsumptions = consumptions.filter(
@@ -4249,20 +4009,6 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                         >
                           <Share2 className="w-3.5 h-3.5 text-emerald-700" />
                           <span>WhatsApp</span>
-                        </button>
-
-                        {/* Button: Combinar Pedidos / Extras */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const firstCons = consumptions.find((c) => c.clientId === client.id);
-                            handleOpenMergeConsModal(firstCons?.id);
-                          }}
-                          className="px-2.5 py-1.5 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-900 font-bold rounded-xl transition-colors flex items-center gap-1 text-xs shadow-xs"
-                          title="Combinar adicionales o pedidos de este cliente con un pedido principal"
-                        >
-                          <GitMerge className="w-3.5 h-3.5 text-indigo-700" />
-                          <span className="hidden sm:inline">Combinar</span>
                         </button>
 
                         {/* Button: Pasar a Diaria (Revertir Cuenta) */}
@@ -4883,21 +4629,21 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={expandAllDaily}
+                    onClick={() => setShowManageExtrasModal(true)}
                     className="px-2.5 py-1 bg-white hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-bold border border-stone-300 shadow-2xs transition-colors flex items-center gap-1"
-                    title="Expandir todas las cuentas"
+                    title="Administrar catálogo de bebidas y adicionales"
                   >
-                    <ChevronDown className="w-3.5 h-3.5" />
-                    <span>Expandir</span>
+                    <Settings className="w-3.5 h-3.5 text-stone-500" />
+                    <span>Adicionales ({extrasCatalog.length})</span>
                   </button>
                   <button
                     type="button"
-                    onClick={collapseAllDaily}
-                    className="px-2.5 py-1 bg-white hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-bold border border-stone-300 shadow-2xs transition-colors flex items-center gap-1"
-                    title="Contraer todas las cuentas para ver solo el saldo y facilitar el cobro"
+                    onClick={() => setShowClientsDirectoryModal(true)}
+                    className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-xs font-bold border border-amber-300 shadow-2xs transition-colors flex items-center gap-1"
+                    title="Directorio de clientes: buscar, editar y eliminar"
                   >
-                    <ChevronUp className="w-3.5 h-3.5" />
-                    <span>Contraer</span>
+                    <Users className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Clientes ({clients.length})</span>
                   </button>
                 </div>
               </div>
@@ -4905,7 +4651,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
 
             {(() => {
               const renderDailyAccountCard = (account: DailyClientAccount, isCobradoSection: boolean = false) => {
-                const isCollapsed = !!collapsedDailyAccounts[account.clientId];
+                const isCollapsed = collapsedDailyAccounts[account.clientId] ?? dailyAllCollapsed;
                 const isPending = !account.isFullyPaid;
                 const clientObj = account.clientRecord || clients.find((c) => c.id === account.clientId);
                 const hasVueltoOwed = !!debeVueltoMap[account.clientId];
@@ -5125,20 +4871,6 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                           </button>
                         )}
 
-                        {/* Combinar pedidos de este cliente */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const firstCons = account.consumptions[0];
-                            handleOpenMergeConsModal(firstCons?.id);
-                          }}
-                          className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors shadow-2xs"
-                          title="Combinar adicionales o pedidos de este cliente con un pedido principal"
-                        >
-                          <GitMerge className="w-3.5 h-3.5 text-indigo-700" />
-                          <span className="hidden sm:inline">Combinar</span>
-                        </button>
-
                         {/* Transformar a cuenta semanal */}
                         <button
                           type="button"
@@ -5180,24 +4912,6 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                             <span>📋 Detalle de lo consumido ({account.items.length} ítems):</span>
                           </h4>
                         </div>
-
-                        {/* Banner: Si tiene 2 o más pedidos separados, acceso rápido para combinarlos */}
-                        {account.consumptions.length > 1 && (
-                          <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 shadow-2xs">
-                            <div className="flex items-center gap-1.5 text-indigo-950 font-bold">
-                              <GitMerge className="w-4 h-4 text-indigo-700 shrink-0" />
-                              <span>Esta cuenta tiene {account.consumptions.length} pedidos anotados por separado.</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenMergeConsModal(account.consumptions[0]?.id)}
-                              className="px-2.5 py-1 bg-white hover:bg-indigo-100 text-indigo-900 border border-indigo-300 rounded-lg text-xs font-extrabold shadow-2xs transition-colors flex items-center gap-1"
-                            >
-                              <GitMerge className="w-3 h-3 text-indigo-700" />
-                              <span>Combinar pedidos de este cliente</span>
-                            </button>
-                          </div>
-                        )}
 
                         {/* Items Table */}
                         <div className="bg-white rounded-xl border border-stone-200 overflow-x-auto shadow-2xs">
@@ -8241,28 +7955,12 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                 </div>
               </form>
 
-              {/* Lista de Adicionales Configurados: filtro por tipo, búsqueda y combinar */}
+              {/* Lista de Adicionales Configurados: filtro por tipo y búsqueda */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-black uppercase text-stone-700">
                     Productos Registrados ({extrasCatalog.length}):
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExtrasMergeMode(!isExtrasMergeMode);
-                      setExtrasMergeSelection([]);
-                    }}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 border transition-colors ${
-                      isExtrasMergeMode
-                        ? 'bg-indigo-700 text-white border-indigo-800'
-                        : 'bg-indigo-50 text-indigo-900 border-indigo-200 hover:bg-indigo-100'
-                    }`}
-                    title="Unir adicionales repetidos en uno principal"
-                  >
-                    <GitMerge className="w-3.5 h-3.5" />
-                    <span>{isExtrasMergeMode ? 'Cancelar Combinar' : 'Combinar'}</span>
-                  </button>
                 </div>
 
                 {/* Filtro por tipo */}
@@ -8294,23 +7992,6 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                   />
                 </div>
 
-                {isExtrasMergeMode && (
-                  <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-950 space-y-2">
-                    <p>
-                      Toca primero el adicional <strong>principal</strong> y luego los que quieres unir a él. El principal
-                      toma su lugar en los pedidos; los precios y lo ya cobrado no cambian.
-                    </p>
-                    <button
-                      type="button"
-                      disabled={extrasMergeSelection.length < 2}
-                      onClick={handleAskMergeExtras}
-                      className="w-full py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 disabled:bg-stone-300 disabled:text-stone-500 text-white font-bold text-xs"
-                    >
-                      Combinar {extrasMergeSelection.length > 1 ? `${extrasMergeSelection.length - 1} en el principal` : '(elige al menos 2)'}
-                    </button>
-                  </div>
-                )}
-
                 <div className="divide-y divide-stone-100 border border-stone-200 rounded-xl overflow-hidden bg-white">
                   {visibleCatalog.length === 0 ? (
                     <div className="p-4 text-center text-xs text-stone-400">
@@ -8320,21 +8001,11 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                     </div>
                   ) : (
                     visibleCatalog.map((extra) => {
-                      const selIndex = extrasMergeSelection.indexOf(extra.id);
                       return (
                         <div
                           key={extra.id}
                           data-extra={extra.name}
-                          onClick={isExtrasMergeMode ? () => handleToggleExtraForMerge(extra.id) : undefined}
-                          className={`p-2.5 flex items-center justify-between transition-colors ${
-                            isExtrasMergeMode ? 'cursor-pointer' : ''
-                          } ${
-                            selIndex === 0
-                              ? 'bg-indigo-100'
-                              : selIndex > 0
-                              ? 'bg-indigo-50'
-                              : 'hover:bg-stone-50'
-                          }`}
+                          className="p-2.5 flex items-center justify-between transition-colors hover:bg-stone-50"
                         >
                           <div className="flex items-center gap-2.5">
                             <span className="text-base">{getCategoryIcon(extra.category)}</span>
@@ -8344,26 +8015,18 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                                 {normalizeExtraCategory(extra.category)}
                               </span>
                             </div>
-                            {selIndex === 0 && (
-                              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-indigo-700 text-white">Principal</span>
-                            )}
-                            {selIndex > 0 && (
-                              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-indigo-200 text-indigo-950">Se une</span>
-                            )}
                           </div>
 
                           <div className="flex items-center gap-3">
                             <span className="font-black text-sm text-stone-900">{formatCurrency(extra.price)}</span>
-                            {!isExtrasMergeMode && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteExtra(extra.id)}
-                                className="p-1 text-stone-400 hover:text-rose-600 rounded hover:bg-rose-50 transition-colors"
-                                title="Eliminar este producto del catálogo"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteExtra(extra.id)}
+                              className="p-1 text-stone-400 hover:text-rose-600 rounded hover:bg-rose-50 transition-colors"
+                              title="Eliminar este producto del catálogo"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </div>
                       );
@@ -9087,23 +8750,8 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
           setShowNewClientModal(true);
         }}
         onDeleteClient={(clientId, clientName) => handleRemoveClient(clientId, clientName)}
-        onMergeClients={(mainId, secIds) => handleMergeClients(mainId, secIds)}
       />
 
-      {/* ========================================================================= */}
-      {/* MODAL: COMBINAR PEDIDOS Y ADICIONALES (UNIFICAR EN PEDIDO PRINCIPAL)       */}
-      {/* ========================================================================= */}
-      <MergeConsumptionsModal
-        isOpen={showMergeConsModal}
-        onClose={() => {
-          setShowMergeConsModal(false);
-          setMergeMainConsId(null);
-        }}
-        consumptions={consumptions}
-        clients={clients}
-        initialMainConsId={mergeMainConsId}
-        onMergeConsumptions={(mainId, secIds) => handleExecuteMergeConsumptions(mainId, secIds)}
-      />
     </div>
   );
 };

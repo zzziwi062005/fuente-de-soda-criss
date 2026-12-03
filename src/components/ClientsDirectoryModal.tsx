@@ -9,7 +9,6 @@ import {
   Store,
   X,
   Building,
-  GitMerge,
   CheckCircle2,
   AlertTriangle,
   ArrowRight,
@@ -30,7 +29,6 @@ interface ClientsDirectoryModalProps {
   onEditClient: (client: ClientRecord) => void;
   onNewClient: () => void;
   onDeleteClient: (clientId: string, clientName: string) => void;
-  onMergeClients: (mainClientId: string, secondaryClientIds: string[]) => void;
 }
 
 export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
@@ -42,16 +40,10 @@ export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
   onEditClient,
   onNewClient,
   onDeleteClient,
-  onMergeClients,
 }) => {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'semanal' | 'diaria'>('all');
   const [floorFilter, setFloorFilter] = useState<string>('all');
-
-  // Merge Mode state
-  const [isMergeMode, setIsMergeMode] = useState(false);
-  const [selectedForMerge, setSelectedForMerge] = useState<string[]>([]);
-  const [showConfirmMergeModal, setShowConfirmMergeModal] = useState(false);
 
   // Unique floors from clients
   const uniqueFloors = useMemo(() => {
@@ -84,54 +76,6 @@ export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
     });
   }, [clients, search, typeFilter, floorFilter]);
 
-  // Toggle client in merge selection
-  const handleToggleMergeClient = (clientId: string) => {
-    setSelectedForMerge((prev) => {
-      if (prev.includes(clientId)) {
-        return prev.filter((id) => id !== clientId);
-      } else {
-        return [...prev, clientId];
-      }
-    });
-  };
-
-  // Main client is the first one selected
-  const mainClientId = selectedForMerge[0];
-  const secondaryClientIds = selectedForMerge.slice(1);
-  const mainClient = clients.find((c) => c.id === mainClientId);
-  const secondaryClients = clients.filter((c) => secondaryClientIds.includes(c.id));
-
-  // Count consumptions and payments that will be unified
-  const mergeStats = useMemo(() => {
-    if (!mainClient || secondaryClientIds.length === 0) return { consumptions: 0, payments: 0 };
-    const secIdsSet = new Set(secondaryClientIds);
-    const secNamesNorm = new Set(secondaryClients.map((c) => normalizeClientName(c.name)));
-
-    const cCount = consumptions.filter(
-      (c) => secIdsSet.has(c.clientId) || secNamesNorm.has(normalizeClientName(c.clientName))
-    ).length;
-
-    const pCount = payments.filter(
-      (p) => secIdsSet.has(p.clientId) || secNamesNorm.has(normalizeClientName(p.clientName))
-    ).length;
-
-    return { consumptions: cCount, payments: pCount };
-  }, [mainClient, secondaryClientIds, secondaryClients, consumptions, payments]);
-
-  const handleExecuteMerge = () => {
-    if (!mainClientId || secondaryClientIds.length === 0) return;
-    onMergeClients(mainClientId, secondaryClientIds);
-    setShowConfirmMergeModal(false);
-    setSelectedForMerge([]);
-    setIsMergeMode(false);
-  };
-
-  const handleCancelMergeMode = () => {
-    setIsMergeMode(false);
-    setSelectedForMerge([]);
-    setShowConfirmMergeModal(false);
-  };
-
   if (!isOpen) return null;
 
   return (
@@ -157,30 +101,8 @@ export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            {/* Button: Combinar Clientes */}
-            <button
-              type="button"
-              onClick={() => {
-                if (isMergeMode) {
-                  handleCancelMergeMode();
-                } else {
-                  setIsMergeMode(true);
-                  setSelectedForMerge([]);
-                }
-              }}
-              className={`font-bold text-xs sm:text-sm px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors shadow-xs ${
-                isMergeMode
-                  ? 'bg-amber-500 text-amber-950 font-black ring-2 ring-amber-300'
-                  : 'bg-stone-800 hover:bg-stone-700 text-amber-300 border border-stone-700'
-              }`}
-              title="Fusionar cuentas duplicadas en un solo cliente principal"
-            >
-              <GitMerge className="w-4 h-4" />
-              <span>{isMergeMode ? 'Cancelar Combinar' : 'Combinar Clientes'}</span>
-            </button>
-
             {/* Button: Nuevo Cliente */}
-            {!isMergeMode && (
+            {(
               <button
                 type="button"
                 onClick={() => {
@@ -204,43 +126,6 @@ export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
             </button>
           </div>
         </div>
-
-        {/* Instructions banner when Merge Mode is active */}
-        {isMergeMode && (
-          <div className="bg-gradient-to-r from-amber-500/15 via-amber-400/10 to-indigo-500/15 border-b border-amber-300/60 p-3.5 shrink-0">
-            <div className="flex items-start gap-2.5">
-              <div className="p-1.5 bg-amber-500 text-amber-950 rounded-lg shrink-0 mt-0.5">
-                <GitMerge className="w-4 h-4" />
-              </div>
-              <div className="text-xs text-stone-800 flex-1 space-y-1">
-                <div className="font-black text-amber-950 text-sm flex items-center gap-2">
-                  <span>Modo Combinar Clientes (Unificar Duplicados)</span>
-                  <span className="text-[11px] font-bold px-2 py-0.5 bg-amber-200 text-amber-900 rounded-full">
-                    {selectedForMerge.length} seleccionados
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5 text-stone-700">
-                  <div className="bg-white/80 p-2 rounded-xl border border-amber-200">
-                    <span className="font-extrabold text-amber-900 block">
-                      1. El primer cliente que selecciones será el PRINCIPAL (Main):
-                    </span>
-                    <span className="text-[11px] text-stone-600">
-                      Mantendrá su ficha y recibirá todos los pedidos y pagos históricos.
-                    </span>
-                  </div>
-                  <div className="bg-white/80 p-2 rounded-xl border border-indigo-200">
-                    <span className="font-extrabold text-indigo-900 block">
-                      2. Los siguientes clientes seleccionados se le sumarán:
-                    </span>
-                    <span className="text-[11px] text-stone-600">
-                      Sus consumos se transferirán al principal y sus fichas duplicadas se eliminarán.
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Filter and Search Bar */}
         <div className="p-4 bg-stone-50 border-b border-stone-200 shrink-0 space-y-3">
@@ -353,49 +238,15 @@ export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
           ) : (
             <div className="divide-y divide-stone-100 border border-stone-200 rounded-2xl bg-white overflow-hidden shadow-2xs">
               {filteredClients.map((client) => {
-                const isSelected = selectedForMerge.includes(client.id);
-                const isMain = selectedForMerge[0] === client.id;
-                const mergeOrder = selectedForMerge.indexOf(client.id);
-
                 return (
                   <div
                     key={client.id}
-                    onClick={() => {
-                      if (isMergeMode) {
-                        handleToggleMergeClient(client.id);
-                      }
-                    }}
-                    className={`p-3 sm:p-3.5 transition-all flex items-center justify-between gap-3 ${
-                      isMergeMode ? 'cursor-pointer select-none' : ''
-                    } ${
-                      isMain
-                        ? 'bg-amber-50/90 border-l-4 border-l-amber-600 ring-1 ring-amber-400/40'
-                        : isSelected
-                        ? 'bg-indigo-50/80 border-l-4 border-l-indigo-600 ring-1 ring-indigo-300/40'
-                        : 'hover:bg-stone-50/80'
-                    }`}
+                    className="p-3 sm:p-3.5 transition-all flex items-center justify-between gap-3 hover:bg-stone-50/80"
                   >
                     {/* Left: Indicator / Avatar + Client Information */}
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      {/* Selection Checkbox for Merge Mode */}
-                      {isMergeMode && (
-                        <div className="shrink-0">
-                          {isMain ? (
-                            <div className="w-7 h-7 rounded-xl bg-amber-600 text-white flex items-center justify-center font-black text-xs shadow-xs" title="Cliente Principal">
-                              ⭐ 1
-                            </div>
-                          ) : isSelected ? (
-                            <div className="w-7 h-7 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-xs shadow-xs" title={`A fusionar (#${mergeOrder + 1})`}>
-                              #{mergeOrder + 1}
-                            </div>
-                          ) : (
-                            <div className="w-7 h-7 rounded-xl border-2 border-stone-300 bg-white hover:border-amber-500 transition-colors" />
-                          )}
-                        </div>
-                      )}
-
                       {/* Client Avatar / Icon */}
-                      {!isMergeMode && (
+                      {(
                         <div className="w-9 h-9 rounded-xl bg-stone-100 border border-stone-200 text-stone-700 font-black text-xs flex items-center justify-center shrink-0">
                           {client.name.substring(0, 2).toUpperCase()}
                         </div>
@@ -430,17 +281,6 @@ export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
                             {client.accountType === 'semanal' ? 'Cuenta Semanal' : 'Cuenta Diaria'}
                           </span>
 
-                          {/* Merge Role Badge */}
-                          {isMergeMode && isMain && (
-                            <span className="text-[10px] font-black bg-amber-600 text-white px-2 py-0.5 rounded-md shadow-2xs animate-pulse">
-                              ⭐ PRINCIPAL (Main)
-                            </span>
-                          )}
-                          {isMergeMode && isSelected && !isMain && (
-                            <span className="text-[10px] font-black bg-indigo-600 text-white px-2 py-0.5 rounded-md shadow-2xs">
-                              🔄 A fusionar
-                            </span>
-                          )}
                         </div>
 
                         {/* Extra info: Notes & Phone */}
@@ -461,8 +301,8 @@ export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Right: Actions (only when not in merge mode) */}
-                    {!isMergeMode ? (
+                    {/* Right: Actions */}
+                    {(
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
@@ -483,22 +323,6 @@ export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    ) : (
-                      <div className="shrink-0">
-                        {isMain ? (
-                          <span className="text-xs font-black text-amber-800 bg-amber-100 px-2.5 py-1 rounded-lg">
-                            Cliente Principal
-                          </span>
-                        ) : isSelected ? (
-                          <span className="text-xs font-bold text-indigo-700 bg-indigo-100 px-2.5 py-1 rounded-lg">
-                            Se sumará
-                          </span>
-                        ) : (
-                          <span className="text-xs text-stone-400 font-medium">
-                            Clic para sumar
-                          </span>
-                        )}
-                      </div>
                     )}
                   </div>
                 );
@@ -507,60 +331,8 @@ export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
           )}
         </div>
 
-        {/* Sticky Merge Action Bar when in Merge Mode */}
-        {isMergeMode && (
-          <div className="bg-amber-50 border-t border-amber-300 p-3 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-            <div className="text-xs text-stone-800 w-full sm:w-auto">
-              {mainClient ? (
-                <div>
-                  <span className="text-stone-500 font-bold block">
-                    Cliente Principal: <strong className="text-amber-950 text-sm">{mainClient.name}</strong> ({mainClient.piso})
-                  </span>
-                  <span className="text-stone-600 text-[11px]">
-                    {secondaryClientIds.length > 0 ? (
-                      <span className="text-indigo-900 font-bold">
-                        {secondaryClientIds.length} cliente(s) secundario(s) a unificar ({mergeStats.consumptions} pedidos y {mergeStats.payments} abonos pasarán a {mainClient.name}).
-                      </span>
-                    ) : (
-                      'Selecciona ahora el o los clientes que deseas fusionarle.'
-                    )}
-                  </span>
-                </div>
-              ) : (
-                <span className="text-stone-600 font-bold italic">
-                  👉 Haz clic en la lista para elegir el cliente PRINCIPAL...
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-              <button
-                type="button"
-                onClick={handleCancelMergeMode}
-                className="px-3.5 py-2 bg-white hover:bg-stone-100 text-stone-700 font-bold rounded-xl border border-stone-300 text-xs transition-colors"
-              >
-                Cancelar
-              </button>
-
-              <button
-                type="button"
-                disabled={!mainClient || secondaryClientIds.length === 0}
-                onClick={() => setShowConfirmMergeModal(true)}
-                className={`px-4 py-2 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-colors ${
-                  mainClient && secondaryClientIds.length > 0
-                    ? 'bg-amber-800 hover:bg-amber-900 text-white cursor-pointer'
-                    : 'bg-stone-300 text-stone-500 cursor-not-allowed'
-                }`}
-              >
-                <GitMerge className="w-4 h-4" />
-                <span>Confirmar y Unificar ({selectedForMerge.length})</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Regular Footer when not merging */}
-        {!isMergeMode && (
+        {/* Footer */}
+        {(
           <div className="bg-stone-50 px-5 py-3 border-t border-stone-200 flex items-center justify-between text-xs text-stone-500 shrink-0">
             <span>Mostrando {filteredClients.length} de {clients.length} clientes</span>
             <button
@@ -574,73 +346,6 @@ export const ClientsDirectoryModal: React.FC<ClientsDirectoryModalProps> = ({
         )}
       </div>
 
-      {/* Confirmation Modal for Client Merge */}
-      {showConfirmMergeModal && mainClient && (
-        <div className="fixed inset-0 z-60 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-100">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden animate-in zoom-in-95 duration-150">
-            <div className="p-4 bg-amber-800 text-white flex items-center gap-2.5">
-              <div className="p-2 bg-amber-700 rounded-xl">
-                <GitMerge className="w-5 h-5 text-amber-200" />
-              </div>
-              <div>
-                <h4 className="font-black text-base">¿Combinar {secondaryClientIds.length + 1} Clientes?</h4>
-                <p className="text-xs text-amber-200">Unificar registros y eliminar duplicados</p>
-              </div>
-            </div>
-
-            <div className="p-5 space-y-3.5 text-xs text-stone-700">
-              <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 space-y-1.5">
-                <span className="font-black text-amber-950 text-sm block">
-                  ⭐ Cliente Principal (Permanecerá):
-                </span>
-                <p className="font-extrabold text-stone-900 text-xs">
-                  {mainClient.name} ({mainClient.piso}) • {mainClient.accountType === 'semanal' ? 'Cuenta Semanal' : 'Cuenta Diaria'}
-                </p>
-              </div>
-
-              <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-200 space-y-1.5">
-                <span className="font-black text-indigo-950 text-sm block">
-                  🔄 Clientes que se le sumarán (Se eliminarán sus fichas):
-                </span>
-                <ul className="list-disc list-inside space-y-0.5 text-stone-800 font-semibold">
-                  {secondaryClients.map((c) => (
-                    <li key={c.id}>
-                      {c.name} ({c.piso})
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-emerald-950 space-y-1">
-                <div className="font-black flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                  <span>Protección total de ventas:</span>
-                </div>
-                <p className="text-[11px] text-emerald-900 leading-relaxed">
-                  Todos los <strong>{mergeStats.consumptions} pedidos</strong> y <strong>{mergeStats.payments} abonos</strong> registrados en los clientes duplicados se reasignarán automáticamente a <strong>{mainClient.name}</strong>. No se perderá ningún consumo ni cobro.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmMergeModal(false)}
-                  className="w-full py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold rounded-xl text-xs transition-colors"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExecuteMerge}
-                  className="w-full py-2.5 bg-amber-800 hover:bg-amber-900 text-white font-black rounded-xl text-xs shadow-xs transition-colors"
-                >
-                  Sí, Combinar y Unificar
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
