@@ -8,8 +8,10 @@ import {
   Clock,
   Edit3,
   Plus,
+  QrCode,
   RotateCcw,
   Sandwich,
+  Trash2,
 } from 'lucide-react';
 import { ConsumptionRecord, LoncheStatus, PaymentMethod } from '../types';
 import { formatCurrency } from '../utils/pricing';
@@ -22,6 +24,10 @@ interface LonchesBoardProps {
   onChangeDate: (date: string) => void;
   onNewLonche: () => void;
   onEditLonche: (consumption: ConsumptionRecord) => void;
+  /** Borra el lonche (pide confirmación antes). */
+  onDeleteLonche: (consumptionId: string) => void;
+  /** Abre el QR de Yape. */
+  onShowQr: () => void;
   onSetStatus: (consumptionId: string, status: LoncheStatus) => void;
   /** Cobra el lonche con la misma lógica de Cuentas Diarias / Semanales. */
   onPay: (consumptionId: string, method: PaymentMethod) => void;
@@ -124,6 +130,8 @@ export const LonchesBoard: React.FC<LonchesBoardProps> = ({
   onChangeDate,
   onNewLonche,
   onEditLonche,
+  onDeleteLonche,
+  onShowQr,
   onSetStatus,
   onPay,
 }) => {
@@ -190,15 +198,26 @@ export const LonchesBoard: React.FC<LonchesBoardProps> = ({
   );
 
   const renderEdit = (c: ConsumptionRecord) => (
-    <button
-      type="button"
-      onClick={() => onEditLonche(c)}
-      className="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-sm font-bold flex items-center gap-1.5"
-      title="Modificar lonche"
-    >
-      <Edit3 className="w-4 h-4" />
-      <span>Modificar</span>
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => onEditLonche(c)}
+        className="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-sm font-bold flex items-center gap-1.5"
+        title="Modificar lonche"
+      >
+        <Edit3 className="w-4 h-4" />
+        <span>Modificar</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => onDeleteLonche(c.id)}
+        className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-700"
+        title="Borrar lonche"
+        aria-label="Borrar lonche"
+      >
+        <Trash2 className="w-4 h-4" />
+      </button>
+    </>
   );
 
   const renderBack = (c: ConsumptionRecord, to: LoncheStatus) => (
@@ -435,6 +454,15 @@ export const LonchesBoard: React.FC<LonchesBoardProps> = ({
           >
             <Plus className="w-5 h-5" />
             <span>Anotar lonche</span>
+          </button>
+          <button
+            type="button"
+            onClick={onShowQr}
+            className="p-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white shadow-xs border border-purple-400/40"
+            title="Mostrar el QR de Yape"
+            aria-label="QR de Yape"
+          >
+            <QrCode className="w-5 h-5" />
           </button>
         </div>
       </div>

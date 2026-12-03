@@ -78,7 +78,9 @@ import {
   Coins,
   GitMerge,
   Sandwich,
-  QrCode
+  QrCode,
+  Undo2,
+  ArrowUpToLine
 } from 'lucide-react';
 
 export const EXTRA_CATEGORIES: ExtraCategory[] = ['Bebidas', 'Panes', 'Extras', 'Especial', 'Dulces'];
@@ -192,6 +194,20 @@ export const isPaymentDa = (p: PaymentRecord): boolean =>
     p.isDaPayment ||
     (p.notes && (p.notes.includes('DA') || p.notes.toLowerCase().includes('deuda actual')))
   );
+
+
+/** Fecha YYYY-MM-DD desplazada `days` días (sin problemas de zona horaria). */
+const shiftDateStr = (dateStr: string, days: number): string => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+};
+const NAV_DAY_NAMES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+/** "Jue 03/12/2026" */
+const formatDayNavLabel = (dateStr: string): string => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return `${NAV_DAY_NAMES[dow]} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+};
 
 export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
   clients,
@@ -3589,6 +3605,18 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
   // Cliente cuyo menú de compartir (Normal / Personalizada) está abierto
   const [shareClient, setShareClient] = useState<ClientRecord | null>(null);
 
+  // Barra de pestañas fija: al bajar se queda arriba y muestra solo los íconos
+  const stickySentinelRef = useRef<HTMLDivElement | null>(null);
+  const [isBarCompact, setIsBarCompact] = useState(false);
+  React.useEffect(() => {
+    const el = stickySentinelRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(([entry]) => setIsBarCompact(!entry.isIntersecting), { threshold: 0 });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+  const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+
   // Lonches de hoy que aún no están listos (contador en la pestaña)
   const pendingLonchesCount = useMemo(
     () => consumptions.filter((c) => c.lonche && c.date === today && c.lonche.status !== 'listo').length,
@@ -3715,79 +3743,51 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
         </div>
       </div>
 
+      {/* Marca para saber si ya se bajó (las pestañas pasan a solo íconos) */}
+      <div ref={stickySentinelRef} aria-hidden="true" />
+
+      {/* Barra fija: pestañas + filtros (bajan con la página) */}
+      <div className="sticky top-0 z-30 -mx-2 sm:-mx-4 px-2 sm:px-4 pt-2 pb-2 bg-stone-100 space-y-2" style={{ marginTop: 0 }}>
       {/* Sub-tab Navigation (Cuentas Semanales, Cuentas Diarias, Caja Día y Semana, Lonches) */}
-      <div className="bg-white rounded-2xl p-1.5 border border-stone-200 shadow-xs">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('semanales')}
-            className={`py-3 px-3 rounded-xl font-bold text-xs sm:text-sm flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2 transition-all ${
-              activeTab === 'semanales'
-                ? 'bg-amber-700 text-white shadow-sm ring-2 ring-amber-600/30'
-                : 'text-stone-700 hover:bg-stone-100'
-            }`}
-          >
-            <BookOpen className="w-4 h-4" />
-            <span>Cuentas Semanales</span>
-            <span className="text-[10px] sm:text-xs opacity-80 font-normal">
-              ({weeklyClients.length})
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('diarias')}
-            className={`py-3 px-3 rounded-xl font-bold text-xs sm:text-sm flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2 transition-all ${
-              activeTab === 'diarias'
-                ? 'bg-amber-700 text-white shadow-sm ring-2 ring-amber-600/30'
-                : 'text-stone-700 hover:bg-stone-100'
-            }`}
-          >
-            <Calendar className="w-4 h-4" />
-            <span>Cuentas Diarias</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('caja')}
-            className={`py-3 px-3 rounded-xl font-bold text-xs sm:text-sm flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2 transition-all ${
-              activeTab === 'caja'
-                ? 'bg-emerald-800 text-white shadow-sm ring-2 ring-emerald-600/30'
-                : 'text-stone-700 hover:bg-stone-100'
-            }`}
-          >
-            <DollarSign className="w-4 h-4" />
-            <span>Caja Día y Semana</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('lonches')}
-            className={`py-3 px-3 rounded-xl font-bold text-xs sm:text-sm flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2 transition-all ${
-              activeTab === 'lonches'
-                ? 'bg-orange-700 text-white shadow-sm ring-2 ring-orange-500/30'
-                : 'text-stone-700 hover:bg-stone-100'
-            }`}
-          >
-            <Sandwich className="w-4 h-4" />
-            <span>Lonches</span>
-            {pendingLonchesCount > 0 && (
-              <span className="text-[10px] sm:text-xs font-black px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950">
-                {pendingLonchesCount}
-              </span>
-            )}
-          </button>
+      <div className={`bg-white rounded-2xl border border-stone-200 shadow-xs ${isBarCompact ? 'p-1' : 'p-1.5'}`}>
+        <div className={`grid gap-1.5 ${isBarCompact ? 'grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'}`}>
+          {([
+            { key: 'semanales', label: 'Cuentas Semanales', Icon: BookOpen, on: 'bg-amber-700 text-white shadow-sm ring-2 ring-amber-600/30', extra: <span className="text-[10px] sm:text-xs opacity-80 font-normal">({weeklyClients.length})</span> },
+            { key: 'diarias', label: 'Cuentas Diarias', Icon: Calendar, on: 'bg-amber-700 text-white shadow-sm ring-2 ring-amber-600/30', extra: null },
+            { key: 'caja', label: 'Caja Día y Semana', Icon: DollarSign, on: 'bg-emerald-800 text-white shadow-sm ring-2 ring-emerald-600/30', extra: null },
+            { key: 'lonches', label: 'Lonches', Icon: Sandwich, on: 'bg-orange-700 text-white shadow-sm ring-2 ring-orange-500/30', extra: null },
+          ] as const).map(({ key, label, Icon, on, extra }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActiveTab(key)}
+              title={label}
+              aria-label={label}
+              className={`relative rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center transition-all ${
+                isBarCompact ? 'py-2 px-2' : 'py-3 px-3 flex-col sm:flex-row gap-1.5 sm:gap-2'
+              } ${activeTab === key ? on : 'text-stone-700 hover:bg-stone-100'}`}
+            >
+              <Icon className={isBarCompact ? 'w-5 h-5' : 'w-4 h-4'} />
+              {!isBarCompact && <span>{label}</span>}
+              {!isBarCompact && extra}
+              {key === 'lonches' && pendingLonchesCount > 0 && (
+                <span className={`text-[10px] sm:text-xs font-black px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950 ${isBarCompact ? 'absolute -top-1 right-1' : ''}`}>
+                  {pendingLonchesCount}
+                </span>
+              )}
+            </button>
+          ))}
         </div>
       </div>
 
       {/* Global Filter Toolbar for Piso and Search */}
       {(activeTab === 'semanales' || activeTab === 'diarias') && (
-        <div className="bg-white rounded-2xl p-3.5 border border-stone-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-          {/* Piso / Calle Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 max-w-full">
+        <div className={`bg-white rounded-2xl border border-stone-200 shadow-xs space-y-2 ${isBarCompact ? 'p-2' : 'p-3'}`}>
+          {/* Fila 1: Pisos / Calle */}
+          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full [scrollbar-width:none]">
             <span className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1 mr-1 shrink-0">
               <MapPin className="w-3.5 h-3.5 text-amber-800" />
-              Pisos / Calle:
+              Pisos:
             </span>
             <button
               type="button"
@@ -3825,70 +3825,108 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
             })}
           </div>
 
-          {/* Actions: Search, Extras Catalog and New Client */}
-          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
-            <div className="relative flex-1 sm:w-56">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-2.5" />
+          {/* Fila 2: Buscar, Combinar, Adicionales, Clientes */}
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-stone-400 absolute left-2.5 top-2" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar cliente..."
-                className="w-full text-xs font-medium pl-9 pr-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
+                placeholder="Buscar..."
+                className="w-full text-xs font-medium pl-8 pr-2 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white"
               />
             </div>
-
             <button
               type="button"
               onClick={() => handleOpenMergeConsModal()}
-              className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 rounded-xl text-xs font-bold border border-indigo-200 flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
-              title="Combinar pedidos y adicionales: fusionar extras (ej. palta) dentro de un pedido principal (Main)"
+              className="p-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 rounded-xl border border-indigo-200 shrink-0"
+              title="Combinar pedidos y adicionales en un pedido principal"
+              aria-label="Combinar"
             >
-              <GitMerge className="w-3.5 h-3.5 text-indigo-700" />
-              <span>Combinar</span>
+              <GitMerge className="w-4 h-4" />
             </button>
-
             <button
               type="button"
               onClick={() => setShowManageExtrasModal(true)}
-              className="px-3 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold border border-stone-300 flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
-              title="Administrar catálogo de bebidas, gaseosas y adicionales"
+              className="px-2.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold border border-stone-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+              title="Administrar catálogo de bebidas y adicionales"
             >
               <Settings className="w-3.5 h-3.5 text-stone-500" />
-              <span>Adicionales ({extrasCatalog.length})</span>
+              <span>Adic. ({extrasCatalog.length})</span>
             </button>
-
             <button
               type="button"
               onClick={() => setShowClientsDirectoryModal(true)}
-              className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-xl text-xs font-bold border border-amber-300 flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
-              title="Directorio de clientes: buscar, editar y eliminar clientes registrados"
+              className="px-2.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-xl text-xs font-bold border border-amber-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+              title="Directorio de clientes: buscar, editar y eliminar"
             >
               <Users className="w-3.5 h-3.5 text-amber-700" />
               <span>Clientes ({clients.length})</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => handleOpenNewClientModal()}
-              className="px-3.5 py-2 bg-amber-800 hover:bg-amber-900 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>+ Cliente</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowYapeQr(true)}
-              className="px-3.5 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
-              title="Mostrar el QR de Yape para que el cliente pague"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>QR Yape</span>
-            </button>
           </div>
+
+          {/* Fila 3: QR Yape, navegador de semana/día, volver al actual, subir */}
+          {(() => {
+            const isWeekly = activeTab === 'semanales';
+            const isCurrent = isWeekly ? weekOffset === 0 : selectedDate === today;
+            const navLabel = isWeekly
+              ? `${currentWeekDays[0].display} – ${currentWeekDays[5].display}`
+              : formatDayNavLabel(selectedDate);
+            // En pantallas angostas: solo las fechas (30/11 – 05/12)
+            const navShort = isWeekly
+              ? `${currentWeekDays[0].display.slice(4)} – ${currentWeekDays[5].display.slice(4)}`
+              : navLabel;
+            const go = (dir: number) =>
+              isWeekly ? setWeekOffset((prev) => prev + dir) : setSelectedDate(shiftDateStr(selectedDate, dir));
+            return (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowYapeQr(true)}
+                  className="px-2.5 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-xl text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+                  title="Mostrar el QR de Yape"
+                >
+                  <QrCode className="w-4 h-4" />
+                  <span>QR Yape</span>
+                </button>
+                <div className={`flex-1 min-w-0 flex items-center justify-between rounded-xl border ${isCurrent ? 'bg-amber-50 border-amber-200' : 'bg-amber-100 border-amber-400'}`}>
+                  <button type="button" onClick={() => go(-1)} className="p-1.5 text-amber-900 hover:bg-amber-100 rounded-l-xl shrink-0" title={isWeekly ? 'Semana anterior' : 'Día anterior'}>
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="text-[11px] sm:text-xs font-extrabold text-amber-950 truncate text-center">
+                    <span className="sm:hidden">{isWeekly ? `Sem ${navShort}` : navShort}</span>
+                    <span className="hidden sm:inline">{isWeekly ? `Semana ${navLabel}` : navLabel}</span>
+                  </span>
+                  <button type="button" onClick={() => go(1)} className="p-1.5 text-amber-900 hover:bg-amber-100 rounded-r-xl shrink-0" title={isWeekly ? 'Semana siguiente' : 'Día siguiente'}>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => (isWeekly ? setWeekOffset(0) : setSelectedDate(today))}
+                  disabled={isCurrent}
+                  className="p-2 rounded-xl border border-amber-300 bg-white text-amber-800 hover:bg-amber-50 disabled:opacity-35 disabled:hover:bg-white shrink-0"
+                  title={isWeekly ? 'Volver a esta semana' : 'Volver a hoy'}
+                  aria-label={isWeekly ? 'Volver a esta semana' : 'Volver a hoy'}
+                >
+                  <Undo2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={scrollToTop}
+                  className="p-2 rounded-xl border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 shrink-0"
+                  title="Subir al inicio"
+                  aria-label="Subir al inicio"
+                >
+                  <ArrowUpToLine className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          })()}
         </div>
       )}
+      </div>
 
       {/* Ventana con el QR de Yape (para que el cliente lo escanee al pagar) */}
       {showYapeQr && (
@@ -3921,41 +3959,6 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
       {/* ========================================================================= */}
       {activeTab === 'semanales' && (
         <div className="space-y-4">
-          {/* Week Selector Bar */}
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-center justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setWeekOffset((prev) => prev - 1)}
-                className="p-1.5 bg-white border border-amber-200 rounded-lg hover:bg-amber-100 text-amber-900 shadow-xs"
-                title="Semana anterior"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="text-xs sm:text-sm font-extrabold text-amber-950">
-                Semana del {currentWeekDays[0].display} al {currentWeekDays[5].display}
-              </span>
-              <button
-                type="button"
-                onClick={() => setWeekOffset((prev) => prev + 1)}
-                className="p-1.5 bg-white border border-amber-200 rounded-lg hover:bg-amber-100 text-amber-900 shadow-xs"
-                title="Semana siguiente"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            {weekOffset !== 0 && (
-              <button
-                type="button"
-                onClick={() => setWeekOffset(0)}
-                className="text-xs font-bold text-amber-800 bg-amber-200/60 hover:bg-amber-200 px-3 py-1 rounded-lg transition-colors"
-              >
-                Volver a esta semana
-              </button>
-            )}
-          </div>
-
           {/* Toolbar and List of Weekly Clients */}
           <div className="space-y-4">
             {weeklyClients.length > 0 && (
@@ -3970,7 +3973,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                     className="px-2.5 py-1 bg-white hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-bold border border-stone-300 shadow-2xs transition-colors flex items-center gap-1"
                   >
                     <ChevronDown className="w-3.5 h-3.5" />
-                    <span>Expandir Todos</span>
+                    <span>Expandir</span>
                   </button>
                   <button
                     type="button"
@@ -3978,7 +3981,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                     className="px-2.5 py-1 bg-white hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-bold border border-stone-300 shadow-2xs transition-colors flex items-center gap-1"
                   >
                     <ChevronUp className="w-3.5 h-3.5" />
-                    <span>Contraer Todos</span>
+                    <span>Contraer</span>
                   </button>
                 </div>
               </div>
@@ -3991,6 +3994,13 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
             ) : (() => {
               const pendingWeeklyClients = weeklyClients.filter((client) => weeklyDebtOf(client.id) > 0.01);
               const cancelledWeeklyClients = weeklyClients.filter((client) => weeklyDebtOf(client.id) <= 0.01);
+              // Lo cobrado (abonos y pagos) a las cuentas semanales en la semana que se está viendo
+              const weekStart = currentWeekDays[0].dateStr;
+              const weekEnd = shiftDateStr(weekStart, 6);
+              const weeklyIds = new Set(weeklyClients.map((c) => c.id));
+              const cobradoSemana = payments
+                .filter((p) => weeklyIds.has(p.clientId) && p.date >= weekStart && p.date <= weekEnd)
+                .reduce((s, p) => s + (Number(p.amount) || 0), 0);
               const totalPendingWeeklyDebt = roundMoney(
                 pendingWeeklyClients.reduce((sum, client) => sum + weeklyDebtOf(client.id), 0)
               );
@@ -4768,7 +4778,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                         Cuentas Semanales Canceladas ({cancelledWeeklyClients.length})
                       </h4>
                       <span className="text-xs bg-emerald-700 text-white font-black px-2.5 py-0.5 rounded-lg shadow-2xs">
-                        DT = {formatCurrency(0)} (Al día)
+                        Cobrado sem.: {formatCurrency(cobradoSemana)}
                       </span>
                     </div>
                     <div className="flex items-center gap-1 text-xs font-bold text-emerald-900">
@@ -4801,46 +4811,6 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
       {/* ========================================================================= */}
       {activeTab === 'diarias' && (
         <div className="space-y-4">
-          {/* Barra Superior de Control de Cuentas Diarias y Mesas de Salón */}
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs sm:text-sm text-amber-950 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <div className="p-2 bg-amber-100 text-amber-900 rounded-xl">
-                <Utensils className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="font-extrabold text-amber-950 text-sm sm:text-base block">
-                  Registro Diario de Clientes
-                </span>
-                <span className="text-[11px] text-stone-600">
-                  Cada cliente se gestiona como cuenta individual modificable y cobrable
-                </span>
-              </div>
-            </div>
-
-            {/* Acciones principales y selector de fecha */}
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <div className="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-stone-300">
-                <label className="text-[11px] font-bold text-stone-600">Fecha:</label>
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  className="text-xs font-bold text-stone-900 focus:outline-none bg-transparent"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleOpenNewDailyOrder(selectedDate, selectedPiso !== 'todos' ? selectedPiso : undefined)}
-                className="bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-bold text-xs px-3 py-2.5 rounded-xl flex items-center gap-1.5 shadow-2xs transition-colors"
-                title="Anotar pedido para cliente de tienda, oficina o calle"
-              >
-                <Plus className="w-4 h-4 text-amber-800" />
-                <span>+ Anotar Pedido Diario{selectedPiso !== 'todos' ? ` (${selectedPiso})` : ''}</span>
-              </button>
-            </div>
-          </div>
-
           {/* Consolidado del día en Caja */}
           <div className="bg-amber-900 text-white rounded-xl p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
             <div className="text-xs">
@@ -4886,7 +4856,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                       dailyStatusFilter === 'pendientes' ? 'bg-rose-700 text-white' : 'bg-rose-50 text-rose-700 border border-rose-200'
                     }`}
                   >
-                    🔴 Pendientes ({pendingDailyAccounts.length})
+                    🔴 ({pendingDailyAccounts.length})
                   </button>
                   <button
                     type="button"
@@ -4895,7 +4865,16 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                       dailyStatusFilter === 'cobrados' ? 'bg-emerald-700 text-white' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                     }`}
                   >
-                    ✓ Al Día ({paidDailyAccounts.length})
+                    ✓ ({paidDailyAccounts.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenNewDailyOrder(selectedDate, selectedPiso !== 'todos' ? selectedPiso : undefined)}
+                    className="ml-1 px-2.5 py-1 rounded-md font-bold text-[11px] flex items-center gap-1 bg-amber-700 hover:bg-amber-800 text-white shadow-2xs"
+                    title="Anotar pedido para cliente de tienda, oficina o calle"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Anotar{selectedPiso !== 'todos' ? ` (${selectedPiso})` : ''}</span>
                   </button>
                 </div>
 
@@ -5484,7 +5463,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
               if (filteredDailyAccounts.length === 0) {
                 return (
                   <div className="bg-white rounded-2xl p-8 text-center border border-stone-200 text-stone-500 text-xs sm:text-sm">
-                    No hay pedidos registrados en este filtro o fecha. Presiona "+ Anotar Pedido Diario" para comenzar.
+                    No hay pedidos registrados en este filtro o fecha. Presiona "+ Anotar" para comenzar.
                   </div>
                 );
               }
@@ -5974,7 +5953,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => setActiveTab('diario')}
+                                        onClick={() => setActiveTab('diarias')}
                                         className="px-2 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300 rounded-xl font-bold text-xs flex items-center gap-1 transition-colors"
                                         title="Ir a modificar cantidades o platos de Mesa"
                                       >
@@ -6318,6 +6297,8 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
           onPay={handlePayLonche}
           onNewLonche={handleOpenNewLoncheOrder}
           onEditLonche={handleOpenEditConsumption}
+          onDeleteLonche={handleDeleteConsumption}
+          onShowQr={() => setShowYapeQr(true)}
           onSetStatus={handleSetLoncheStatus}
         />
       )}
