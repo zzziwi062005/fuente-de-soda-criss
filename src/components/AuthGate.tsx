@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Store, LogIn, LogOut, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
+import { Store, LogIn, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 /* ------------------------------------------------------------------ */
@@ -147,7 +147,6 @@ const LoginScreen: React.FC = () => {
 export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // undefined = todavía comprobando; null = sin sesión
   const [session, setSession] = useState<Session | null | undefined>(undefined);
-  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -167,9 +166,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   }, []);
 
   const signOut = async () => {
-    setSigningOut(true);
     await supabase.auth.signOut();
-    setSigningOut(false);
   };
 
   if (session === undefined) {
@@ -186,17 +183,6 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     <AuthContext.Provider value={{ session, signOut }}>
       {children}
 
-      {/* Botón flotante de salida (abajo a la izquierda; los avisos usan la derecha) */}
-      <button
-        type="button"
-        onClick={signOut}
-        disabled={signingOut}
-        title={`Sesión: ${session.user.email ?? ''}`}
-        className="fixed bottom-5 left-5 z-50 bg-stone-900/90 hover:bg-stone-900 text-stone-100 text-xs font-semibold py-2 px-3 rounded-xl shadow-lg border border-stone-700 flex items-center gap-1.5 transition-colors disabled:opacity-60"
-      >
-        {signingOut ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
-        <span>Cerrar sesión</span>
-      </button>
     </AuthContext.Provider>
   );
 };

@@ -32,6 +32,7 @@ import { getDayOfWeekName, getTodayDateString, SaveOptions } from '../db/databas
 import { formatPhoneForWhatsApp, formatPhoneDisplay } from '../utils/phone';
 import { ClientsDirectoryModal } from './ClientsDirectoryModal';
 import { MergeConsumptionsModal } from './MergeConsumptionsModal';
+import { ShareStatementModal } from './ShareStatementModal';
 import { LonchesBoard } from './LonchesBoard';
 import { LoncheAlerts } from './LoncheAlerts';
 import { normalizeClientName, findClientByName, searchClientsAutocomplete } from '../utils/clientUtils';
@@ -3573,16 +3574,20 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
   };
 
   // Send WhatsApp Statement
-  const generateClientWhatsAppStatement = (client: ClientRecord) => {
-    // Estado de cuenta normal: corto, por semanas (lunes a sábado) — ver utils/whatsappStatement.ts
+  const generateClientWhatsAppStatement = (client: ClientRecord, selectedMondays?: string[]) => {
+    // Estado de cuenta por semanas (lunes a sábado) — ver utils/whatsappStatement.ts
     const { message } = buildWeeklyStatement({
       clientName: client.name,
       consumptions: consumptions.filter((c) => c.clientId === client.id),
       payments: payments.filter((p) => p.clientId === client.id),
       today,
+      selectedMondays,
     });
     return encodeURIComponent(message);
   };
+
+  // Cliente cuyo menú de compartir (Normal / Personalizada) está abierto
+  const [shareClient, setShareClient] = useState<ClientRecord | null>(null);
 
   // Lonches de hoy que aún no están listos (contador en la pestaña)
   const pendingLonchesCount = useMemo(
@@ -3590,7 +3595,10 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
     [consumptions, today]
   );
 
-  const handleSendWhatsApp = (client: ClientRecord) => {
+  const handleSendWhatsApp = (client: ClientRecord) => setShareClient(client);
+
+  const sendWhatsAppStatement = (client: ClientRecord, selectedMondays?: string[]) => {
+    setShareClient(null);
     let rawPhone = client.phone ? client.phone.trim() : '';
     if (!rawPhone) {
       const userEntered = window.prompt(
@@ -3605,7 +3613,7 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
     }
 
     const waPhone = formatPhoneForWhatsApp(rawPhone);
-    const msg = generateClientWhatsAppStatement({ ...client, phone: rawPhone });
+    const msg = generateClientWhatsAppStatement({ ...client, phone: rawPhone }, selectedMondays);
     // Enlace directo a api.whatsapp.com: el atajo wa.me redirige y en esa redirección
     // daña los emojis del texto (aparecen como "�"), sobre todo en WhatsApp de escritorio.
     const url = `https://api.whatsapp.com/send?phone=${waPhone}&text=${msg}`;
@@ -3614,6 +3622,16 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-2 sm:px-4 py-4 space-y-5">
+      {shareClient && (
+        <ShareStatementModal
+          client={shareClient}
+          consumptions={consumptions.filter((c) => c.clientId === shareClient.id)}
+          payments={payments.filter((p) => p.clientId === shareClient.id)}
+          today={today}
+          onClose={() => setShareClient(null)}
+          onShare={(sel) => sendWhatsAppStatement(shareClient, sel)}
+        />
+      )}
       {/* Top Banner: Registro de Ventas Title */}
       <div className="bg-gradient-to-r from-amber-900 via-amber-800 to-amber-950 text-white rounded-2xl p-4 sm:p-5 shadow-md border border-amber-700/50 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-3">

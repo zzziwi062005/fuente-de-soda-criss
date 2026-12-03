@@ -1,5 +1,6 @@
-import React, { useRef } from 'react';
-import { Store, Download, UserPlus, Upload, FileSpreadsheet } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Store, UserPlus, Upload, FileSpreadsheet, LogOut, Loader2 } from 'lucide-react';
+import { useAuth } from './AuthGate';
 import JSZip from 'jszip';
 
 interface NavbarProps {
@@ -14,6 +15,16 @@ export const Navbar: React.FC<NavbarProps> = ({
   onImportBackup,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { session, signOut } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const handleExit = async () => {
+    setSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -73,7 +84,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Action Buttons in the Top Bar */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3">
             {/* Button: + Cliente (Single clean name) */}
             <button
               type="button"
@@ -82,7 +93,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="Registrar cliente"
             >
               <UserPlus className="w-4 h-4" />
-              <span>+ Cliente</span>
+              <span className="hidden sm:inline">+ Cliente</span>
             </button>
 
             {/* Button: Descargar ZIP con Excel + JSON */}
@@ -93,8 +104,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="Descargar ZIP con copia en Excel (CSV) y JSON"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-300" />
-              <span className="hidden sm:inline">Descargar ZIP (Excel + JSON)</span>
-              <span className="sm:hidden">Excel/JSON</span>
+              <span>Backup</span>
             </button>
 
             {/* Button: Restaurar Copia JSON */}
@@ -113,6 +123,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               accept=".json,.zip,application/json,application/zip"
               className="hidden"
             />
+
+            {/* Button: Exit (cerrar sesión) */}
+            <button
+              type="button"
+              onClick={handleExit}
+              disabled={signingOut}
+              className="bg-stone-900/80 hover:bg-stone-900 text-stone-100 border border-stone-700 text-xs sm:text-sm font-bold px-3 py-2 rounded-xl flex items-center gap-1.5 transition-colors disabled:opacity-60"
+              title={`Cerrar sesión (${session.user.email ?? ''})`}
+            >
+              {signingOut ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />}
+              <span>Exit</span>
+            </button>
           </div>
         </div>
       </div>
