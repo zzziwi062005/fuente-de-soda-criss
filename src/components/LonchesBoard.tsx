@@ -458,7 +458,7 @@ export const LonchesBoard: React.FC<LonchesBoardProps> = ({
           <button
             type="button"
             onClick={onShowQr}
-            className="p-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white shadow-xs border border-purple-400/40"
+            className="ml-auto md:ml-4 p-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white shadow-xs border border-purple-400/40"
             title="Mostrar el QR de Yape"
             aria-label="QR de Yape"
           >

@@ -78,7 +78,9 @@ import {
   Sandwich,
   QrCode,
   Undo2,
-  ArrowUpToLine
+  ArrowUpToLine,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 
 export const EXTRA_CATEGORIES: ExtraCategory[] = ['Bebidas', 'Panes', 'Extras', 'Especial', 'Dulces'];
@@ -1453,8 +1455,8 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
       dayOfWeek: getDayOfWeekName(targetDate),
       locationType: 'tienda',
       menuType: 'menu_completo',
-      lunchQuantity: 1,
-      completoQuantity: 1,
+      lunchQuantity: 0, // empieza sin menú: casi siempre son solo productos
+      completoQuantity: 0,
       segundoSoloQuantity: 0,
       selectedExtras: [],
       notes: '',
@@ -3372,16 +3374,42 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
   // Cliente cuyo menú de compartir (Normal / Personalizada) está abierto
   const [shareClient, setShareClient] = useState<ClientRecord | null>(null);
 
-  // Barra de pestañas fija: al bajar se queda arriba y muestra solo los íconos
-  const stickySentinelRef = useRef<HTMLDivElement | null>(null);
+  // Pestañas: las normales NO son fijas. Al bajar se van desvaneciendo y, solo cuando ya
+  // salieron por completo de la pantalla, aparece arriba una barrita fija con los 4 íconos.
+  // La barrita es `fixed` (no ocupa espacio), así nada de la página se mueve ni "salta".
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  const compactBarRef = useRef<HTMLDivElement | null>(null);
   const [isBarCompact, setIsBarCompact] = useState(false);
+  const [tabsOpacity, setTabsOpacity] = useState(1);
+  const [compactBarH, setCompactBarH] = useState(44);
   React.useEffect(() => {
-    const el = stickySentinelRef.current;
+    const el = tabsRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
-    const obs = new IntersectionObserver(([entry]) => setIsBarCompact(!entry.isIntersecting), { threshold: 0 });
+    const thresholds = Array.from({ length: 21 }, (_, i) => i / 20);
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        const scrolledPast = entry.boundingClientRect.top < 0;
+        setTabsOpacity(scrolledPast ? 0.2 + 0.8 * entry.intersectionRatio : 1);
+        setIsBarCompact(scrolledPast && !entry.isIntersecting);
+      },
+      { threshold: thresholds }
+    );
     obs.observe(el);
     return () => obs.disconnect();
   }, []);
+  React.useEffect(() => {
+    const el = compactBarRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setCompactBarH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Cobrado en la semana y en el mes: ocultos por defecto (para que no se vea cuánto se gana)
+  const [showEarnings, setShowEarnings] = useState<boolean>(() => localStorage.getItem('criss_show_earnings') === 'true');
+  React.useEffect(() => {
+    localStorage.setItem('criss_show_earnings', String(showEarnings));
+  }, [showEarnings]);
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
   // Lonches de hoy que aún no están listos (contador en la pestaña)
@@ -3389,6 +3417,42 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
     () => consumptions.filter((c) => c.lonche && c.date === today && c.lonche.status !== 'listo').length,
     [consumptions, today]
   );
+
+  const TAB_DEFS = [
+    { key: 'semanales', label: 'Cuentas Semanales', Icon: BookOpen, on: 'bg-amber-700 text-white shadow-sm ring-2 ring-amber-600/30', extra: <span className="text-[10px] sm:text-xs opacity-80 font-normal">({weeklyClients.length})</span> },
+    { key: 'diarias', label: 'Cuentas Diarias', Icon: Calendar, on: 'bg-amber-700 text-white shadow-sm ring-2 ring-amber-600/30', extra: null },
+    { key: 'caja', label: 'Caja Día y Semana', Icon: DollarSign, on: 'bg-emerald-800 text-white shadow-sm ring-2 ring-emerald-600/30', extra: null },
+    { key: 'lonches', label: 'Lonches', Icon: Sandwich, on: 'bg-orange-700 text-white shadow-sm ring-2 ring-orange-500/30', extra: null },
+  ] as const;
+  const renderTabButton = (def: (typeof TAB_DEFS)[number], compact: boolean) => {
+    const { key, label, Icon, on, extra } = def;
+    return (
+      <button
+        key={key}
+        type="button"
+        onClick={() => setActiveTab(key)}
+        title={label}
+        aria-label={label}
+        tabIndex={compact && !isBarCompact ? -1 : 0}
+        className={`relative rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center transition-colors ${
+          compact ? 'py-1.5 px-2 rounded-lg' : 'py-3 px-3 flex-col sm:flex-row gap-1.5 sm:gap-2'
+        } ${activeTab === key ? on : 'text-stone-700 hover:bg-stone-100'}`}
+      >
+        <Icon className="w-4 h-4" />
+        {!compact && <span>{label}</span>}
+        {!compact && extra}
+        {key === 'lonches' && pendingLonchesCount > 0 && (
+          <span
+            className={`font-black rounded-full bg-amber-400 text-amber-950 ${
+              compact ? 'absolute -top-1 right-1 text-[9px] px-1 leading-4' : 'text-[10px] sm:text-xs px-1.5 py-0.5'
+            }`}
+          >
+            {pendingLonchesCount}
+          </span>
+        )}
+      </button>
+    );
+  };
 
   const handleSendWhatsApp = (client: ClientRecord) => setShareClient(client);
 
@@ -3441,12 +3505,21 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
               <span className="text-xs bg-amber-500/30 text-amber-200 border border-amber-400/30 font-semibold px-2 py-0.5 rounded-full">
                 Lunes a Sábado
               </span>
+              <button
+                type="button"
+                onClick={() => setShowEarnings((v) => !v)}
+                className="p-1.5 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-200 hover:bg-amber-500/30"
+                title={showEarnings ? 'Ocultar lo cobrado en la semana y el mes' : 'Mostrar lo cobrado en la semana y el mes'}
+                aria-label={showEarnings ? 'Ocultar cobrado de semana y mes' : 'Mostrar cobrado de semana y mes'}
+              >
+                {showEarnings ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
         </div>
 
         {/* 4 Metric Cards: Falta Cobrar, Cobrado Hoy, Cobrado en la Semana, Cobrado en el Mes */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5 w-full md:w-auto">
+        <div className={`grid grid-cols-2 gap-2 sm:gap-2.5 w-full md:w-auto ${showEarnings ? 'lg:grid-cols-4' : ''}`}>
           {/* 0. Falta Cobrar (Deuda Total Pendiente) */}
           <div className="bg-rose-950/80 border border-rose-500/60 rounded-xl px-3 py-2 shadow-xs min-w-[130px]">
             <span className="text-[10px] font-black uppercase tracking-wider text-rose-300 flex items-center gap-1">
@@ -3478,7 +3551,8 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
             </div>
           </div>
 
-          {/* 2. Cobrado en la Semana */}
+          {/* 2. Cobrado en la Semana (oculto por defecto) */}
+          {showEarnings && (<>
           <div className="bg-amber-950/70 border border-amber-500/40 rounded-xl px-3 py-2 shadow-xs min-w-[130px]">
             <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 block">
               Cobrado en la Semana
@@ -3507,49 +3581,41 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
               <span>Yp: {formatCurrency(metricsBanner.mesYape)}</span>
             </div>
           </div>
+          </>)}
         </div>
       </div>
 
-      {/* Marca para saber si ya se bajó (las pestañas pasan a solo íconos) */}
-      <div ref={stickySentinelRef} aria-hidden="true" />
+      {/* Pestañas normales (no fijas): se desvanecen al salir de la pantalla */}
+      <div
+        ref={tabsRef}
+        className="bg-white rounded-2xl border border-stone-200 shadow-xs p-1.5"
+        style={{ opacity: tabsOpacity, transition: 'opacity 120ms linear' }}
+      >
+        <div className="grid gap-1.5 grid-cols-2 sm:grid-cols-4">{TAB_DEFS.map((d) => renderTabButton(d, false))}</div>
+      </div>
 
-      {/* Barra fija: pestañas + filtros (bajan con la página) */}
-      <div className="sticky top-0 z-30 -mx-2 sm:-mx-4 px-2 sm:px-4 pt-2 pb-2 bg-stone-100 space-y-2" style={{ marginTop: 0 }}>
-      {/* Sub-tab Navigation (Cuentas Semanales, Cuentas Diarias, Caja Día y Semana, Lonches) */}
-      <div className={`bg-white rounded-2xl border border-stone-200 shadow-xs ${isBarCompact ? 'p-1' : 'p-1.5'}`}>
-        <div className={`grid gap-1.5 ${isBarCompact ? 'grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'}`}>
-          {([
-            { key: 'semanales', label: 'Cuentas Semanales', Icon: BookOpen, on: 'bg-amber-700 text-white shadow-sm ring-2 ring-amber-600/30', extra: <span className="text-[10px] sm:text-xs opacity-80 font-normal">({weeklyClients.length})</span> },
-            { key: 'diarias', label: 'Cuentas Diarias', Icon: Calendar, on: 'bg-amber-700 text-white shadow-sm ring-2 ring-amber-600/30', extra: null },
-            { key: 'caja', label: 'Caja Día y Semana', Icon: DollarSign, on: 'bg-emerald-800 text-white shadow-sm ring-2 ring-emerald-600/30', extra: null },
-            { key: 'lonches', label: 'Lonches', Icon: Sandwich, on: 'bg-orange-700 text-white shadow-sm ring-2 ring-orange-500/30', extra: null },
-          ] as const).map(({ key, label, Icon, on, extra }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setActiveTab(key)}
-              title={label}
-              aria-label={label}
-              className={`relative rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center transition-all ${
-                isBarCompact ? 'py-2 px-2' : 'py-3 px-3 flex-col sm:flex-row gap-1.5 sm:gap-2'
-              } ${activeTab === key ? on : 'text-stone-700 hover:bg-stone-100'}`}
-            >
-              <Icon className={isBarCompact ? 'w-5 h-5' : 'w-4 h-4'} />
-              {!isBarCompact && <span>{label}</span>}
-              {!isBarCompact && extra}
-              {key === 'lonches' && pendingLonchesCount > 0 && (
-                <span className={`text-[10px] sm:text-xs font-black px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950 ${isBarCompact ? 'absolute -top-1 right-1' : ''}`}>
-                  {pendingLonchesCount}
-                </span>
-              )}
-            </button>
-          ))}
+      {/* Barrita fija de íconos: aparece suave solo cuando las pestañas ya salieron por completo */}
+      <div
+        ref={compactBarRef}
+        className={`fixed top-0 inset-x-0 z-40 bg-stone-100 transition-[opacity,transform] duration-200 ease-out ${
+          isBarCompact ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-full pointer-events-none'
+        }`}
+        aria-hidden={!isBarCompact}
+      >
+        <div className="max-w-7xl mx-auto px-2 sm:px-4 pt-1.5 pb-1">
+          <div className="bg-white rounded-xl border border-stone-200 shadow-sm p-1 grid grid-cols-4 gap-1">
+            {TAB_DEFS.map((d) => renderTabButton(d, true))}
+          </div>
         </div>
       </div>
 
-      {/* Global Filter Toolbar for Piso and Search */}
+      {/* Barra de filtros fija: baja con la página (debajo de la barrita de íconos cuando aparece) */}
       {(activeTab === 'semanales' || activeTab === 'diarias') && (
-        <div className={`bg-white rounded-2xl border border-stone-200 shadow-xs space-y-2 ${isBarCompact ? 'p-2' : 'p-3'}`}>
+        <div
+          className="sticky z-30 -mx-2 sm:-mx-4 px-2 sm:px-4 py-2 -mt-4 bg-stone-100"
+          style={{ top: isBarCompact ? compactBarH : 0, transition: 'top 200ms ease-out' }}
+        >
+        <div className="bg-white rounded-2xl border border-stone-200 shadow-xs space-y-2 p-2.5">
           {/* Fila 1: Pisos / Calle */}
           <div className="flex items-center gap-1.5 overflow-x-auto max-w-full [scrollbar-width:none]">
             <span className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1 mr-1 shrink-0">
@@ -3683,8 +3749,8 @@ export const CuadernoLedger: React.FC<CuadernoLedgerProps> = ({
             );
           })()}
         </div>
+        </div>
       )}
-      </div>
 
       {/* Ventana con el QR de Yape (para que el cliente lo escanee al pagar) */}
       {showYapeQr && (
