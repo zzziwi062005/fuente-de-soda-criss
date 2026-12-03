@@ -14,6 +14,7 @@
  * semanas que aún deben; lo anterior se junta en "Cuenta pasada".
  * Modo PERSONALIZADO: se detallan las semanas elegidas (también las ya pagadas, marcadas
  * "✅ (Pagado)"); las pendientes no elegidas van juntas en "Otras semanas pendientes".
+ * Cada semana que aún debe lleva en su título "⚠️ (Falta pagar: S/ X)".
  * En ambos, los abonos van al final (solo la parte que se aplicó a semanas detalladas que aún deben).
  */
 import type { ConsumptionRecord, PaymentRecord } from '../types';
@@ -248,7 +249,8 @@ export function buildWeeklyStatement({
 
   detailed.forEach(({ title, w }) => {
     const pagada = w.openCents <= 0;
-    msg += `*${title}* (${ddmm(w.monday)} al ${ddmm(w.saturday)})${pagada ? ' ✅ (Pagado)' : ''}\n`;
+    const estado = pagada ? ' ✅ (Pagado)' : ` ⚠️ (Falta pagar: ${money(w.openCents)})`;
+    msg += `*${title}* (${ddmm(w.monday)} al ${ddmm(w.saturday)})${estado}\n`;
     w.items.forEach(({ consumption: c, paid }) => {
       msg += `• ${c.dayOfWeek} ${ddmm(c.date)}: ${describeConsumption(c)} -> *${paid ? 'PAGADO' : money(cents(c.total))}*\n`;
     });
